@@ -39,8 +39,10 @@ type Params struct {
 	MaxRange      float64       // цель дальше от поста не рассматривается, м
 	MinAltitude   float64       // цель ниже (относительно начала системы) — ошибка, м
 	ConfirmFixes  int           // засечек до подтверждения цели
+	ConfirmAfter  time.Duration // и сколько времени цель должна сопровождаться
 	LostAfter     time.Duration // без засечек дольше — цель потеряна
 	HistoryPoints int           // точек трека в памяти
+	MergeGate     float64       // две цели ближе этого (м) — одна и та же
 }
 
 // DefaultParams подобраны для постов в сотнях метров друг от друга и
@@ -53,9 +55,11 @@ func DefaultParams() Params {
 		MaxResidual:   40,
 		MaxRange:      5000,
 		MinAltitude:   -20,
-		ConfirmFixes:  3,
+		ConfirmFixes:  10,
+		ConfirmAfter:  time.Second,
 		LostAfter:     5 * time.Second,
 		HistoryPoints: 300,
+		MergeGate:     20,
 	}
 }
 
@@ -159,6 +163,10 @@ func (e *Engine) Observe(obs *pb.Observation, origin geo.Vec3) Update {
 	t.votes[s.class]++
 	upd := Update{}
 	if pt, ok := e.fix(t, at); ok {
+		e.merge()
+		if survivor := e.tracks[s.track]; survivor != nil {
+			t = survivor // цель могла влиться в старшую
+		}
 		upd.Point = &pt
 		upd.Alerts = e.advance(t, pt)
 	}
@@ -171,18 +179,23 @@ func (e *Engine) join(s *sight) *track {
 	var best *track
 	bestDist := e.p.JoinGate
 	for _, t := range e.sorted() {
-		if e.hasFreshOther(t, s) {
-			continue // у этого поста уже есть свежий луч на цель
-		}
 		last := t.points[len(t.points)-1]
 		dt := s.at.Sub(last.At).Seconds()
 		pred := last.Pos.Add(t.velocity.Scale(dt))
 		if pred.Sub(s.ray.Origin).Dot(s.ray.Dir) <= 0 {
 			continue
 		}
-		if d := s.ray.Distance(pred); d < bestDist {
-			best, bestDist = t, d
+		d := s.ray.Distance(pred)
+		if d >= bestDist {
+			continue
 		}
+		// У поста уже есть свежий луч на эту цель от другого локального
+		// трека. Если тот луч ближе к цели — пост видит два объекта, и s —
+		// другой. Если s ближе — модуль зрения перезапустил трек цели.
+		if other := e.freshOther(t, s); other != nil && other.ray.Distance(pred) <= d {
+			continue
+		}
+		best, bestDist = t, d
 	}
 	if best != nil {
 		e.link(best, s)
@@ -190,15 +203,18 @@ func (e *Engine) join(s *sight) *track {
 	return best
 }
 
-// hasFreshOther — у цели есть свежий луч того же поста от другого
-// локального трека: значит, пост видит её отдельно, и s — другая цель.
-func (e *Engine) hasFreshOther(t *track, s *sight) bool {
+// freshOther — свежий луч того же поста от другого локального трека,
+// привязанный к цели (nil, если такого нет).
+func (e *Engine) freshOther(t *track, s *sight) *sight {
 	local, ok := t.members[s.key.post]
 	if !ok || local == s.key.local {
-		return false
+		return nil
 	}
 	other := e.sights[sightKey{s.key.post, local}]
-	return other != nil && s.at.Sub(other.at) <= e.p.Window
+	if other == nil || s.at.Sub(other.at) > e.p.Window {
+		return nil
+	}
+	return other
 }
 
 // pair ищет свежий луч другого поста, почти пересекающийся с s.
@@ -210,7 +226,7 @@ func (e *Engine) pair(s *sight) *track {
 			continue
 		}
 		if t := e.tracks[o.track]; t != nil {
-			if _, has := t.members[s.key.post]; has && e.hasFreshOther(t, s) {
+			if e.freshOther(t, s) != nil {
 				continue
 			}
 		}
@@ -300,14 +316,14 @@ func (e *Engine) fix(t *track, at time.Time) (Point, bool) {
 }
 
 // velocity — скорость как наклон прямой, проведённой методом наименьших
-// квадратов через засечки последней секунды. Посты снимают кадры не
+// квадратов через засечки последних двух секунд. Посты снимают кадры не
 // одновременно, поэтому соседние засечки слегка скачут; регрессия по многим
 // точкам сглаживает это лучше, чем разность двух точек.
 func (e *Engine) velocity(t *track, pt Point) geo.Vec3 {
 	var ts []float64
 	var ps []geo.Vec3
 	for _, old := range t.points {
-		if dt := pt.At.Sub(old.At).Seconds(); dt <= 1.0 {
+		if dt := pt.At.Sub(old.At).Seconds(); dt <= 2.0 {
 			ts = append(ts, -dt)
 			ps = append(ps, old.Pos)
 		}
@@ -339,7 +355,8 @@ func (e *Engine) velocity(t *track, pt Point) geo.Vec3 {
 // advance обновляет состояние цели после засечки и возвращает тревоги.
 func (e *Engine) advance(t *track, pt Point) []*pb.Alert {
 	var alerts []*pb.Alert
-	if t.state == pb.TrackState_TRACK_STATE_TENTATIVE && t.fixes >= e.p.ConfirmFixes {
+	if t.state == pb.TrackState_TRACK_STATE_TENTATIVE && t.fixes >= e.p.ConfirmFixes &&
+		pt.At.Sub(t.points[0].At) >= e.p.ConfirmAfter {
 		t.state = pb.TrackState_TRACK_STATE_CONFIRMED
 		alerts = append(alerts, e.alert(t, pb.AlertKind_ALERT_KIND_NEW_TARGET, "", pt,
 			fmt.Sprintf("новая цель: %s", className(t.class()))))
@@ -360,6 +377,7 @@ func (e *Engine) advance(t *track, pt Point) []*pb.Alert {
 // Tick отмечает потерянными цели без засечек дольше LostAfter и удаляет
 // их из активных. Неподтверждённые цели удаляются молча.
 func (e *Engine) Tick(now time.Time) ([]*pb.Track, []*pb.Alert) {
+	e.merge()
 	var lost []*pb.Track
 	var alerts []*pb.Alert
 	for _, t := range e.sorted() {
@@ -388,6 +406,72 @@ func (e *Engine) Tick(now time.Time) ([]*pb.Track, []*pb.Alert) {
 		}
 	}
 	return lost, alerts
+}
+
+// merge сливает дубли. Когда модуль зрения поста теряет цель и заводит
+// новый локальный трек, пока старый луч ещё свежий, пара новых лучей может
+// дать вторую цель в той же точке. Цели, чьи последние засечки почти
+// одновременны и ближе MergeGate, — одна цель: младшая вливается в
+// старшую, её посты и голоса переходят к старшей.
+func (e *Engine) merge() {
+	tracks := e.sorted()
+	for i, a := range tracks {
+		if e.tracks[a.id] == nil {
+			continue
+		}
+		for _, b := range tracks[i+1:] {
+			if e.tracks[b.id] == nil {
+				continue
+			}
+			pa, pb := a.points[len(a.points)-1], b.points[len(b.points)-1]
+			if absDur(pa.At.Sub(pb.At)) > e.p.Window || pa.Pos.Sub(pb.Pos).Norm() > e.p.MergeGate {
+				continue
+			}
+			older, younger := a, b
+			if b.first.Before(a.first) || (b.first.Equal(a.first) && b.fixes > a.fixes) {
+				older, younger = b, a
+			}
+			e.absorb(older, younger)
+			if older != a {
+				break // a влита в b, дальше сравнивать нечего
+			}
+		}
+	}
+}
+
+// absorb переносит посты, голоса и подтверждение младшей цели в старшую.
+func (e *Engine) absorb(older, younger *track) {
+	posts := make([]string, 0, len(younger.members))
+	for post := range younger.members {
+		posts = append(posts, post)
+	}
+	slices.Sort(posts)
+	for _, post := range posts {
+		s := e.sights[sightKey{post, younger.members[post]}]
+		if s == nil {
+			continue
+		}
+		cur := e.sights[sightKey{post, older.members[post]}]
+		if _, has := older.members[post]; !has || cur == nil || s.at.After(cur.at) {
+			e.link(older, s) // более свежий луч поста
+		} else {
+			s.track = ""
+		}
+	}
+	for c, n := range younger.votes {
+		older.votes[c] += n
+	}
+	older.fixes += younger.fixes
+	if younger.state == pb.TrackState_TRACK_STATE_CONFIRMED {
+		older.state = pb.TrackState_TRACK_STATE_CONFIRMED
+	}
+	for z := range younger.alerted {
+		older.alerted[z] = true
+	}
+	if last := younger.points[len(younger.points)-1]; last.At.After(older.points[len(older.points)-1].At) {
+		older.points = append(older.points, last)
+	}
+	delete(e.tracks, younger.id)
 }
 
 func (e *Engine) drop(t *track) {

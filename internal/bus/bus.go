@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
+	"strconv"
 	"sync"
 	"time"
 
@@ -71,7 +73,53 @@ func (k *Kafka) Publish(ctx context.Context, topic, key string, value []byte) er
 // Close сбрасывает буферы.
 func (k *Kafka) Close() error { return k.w.Close() }
 
-// Consume читает топик в составе группы и передаёт сообщения handle, пока
+// EnsureTopics создаёт топики, если их ещё нет. Читатель группы kafka-go,
+// запущенный до появления топика, ждёт молча, поэтому сервисы создают
+// топики сами при старте; повторное создание ничего не меняет.
+func EnsureTopics(ctx context.Context, brokers []string, partitions int, topics ...string) error {
+	var err error
+	for attempt := range 30 {
+		if err = createTopics(ctx, brokers[0], partitions, topics); err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(min(attempt+1, 5)) * time.Second):
+		}
+	}
+	return err
+}
+
+func createTopics(ctx context.Context, broker string, partitions int, topics []string) error {
+	conn, err := kafka.DialContext(ctx, "tcp", broker)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	controller, err := conn.Controller()
+	if err != nil {
+		return err
+	}
+	cc, err := kafka.DialContext(ctx, "tcp", net.JoinHostPort(controller.Host, strconv.Itoa(controller.Port)))
+	if err != nil {
+		return err
+	}
+	defer cc.Close()
+	configs := make([]kafka.TopicConfig, 0, len(topics))
+	for _, t := range topics {
+		configs = append(configs, kafka.TopicConfig{Topic: t, NumPartitions: partitions, ReplicationFactor: 1})
+	}
+	err = cc.CreateTopics(configs...)
+	if errors.Is(err, kafka.TopicAlreadyExists) {
+		return nil
+	}
+	return err
+}
+
+// Consume читает топик в составе группы (у каждого топика должна быть
+// своя группа: два читателя kafka-go одной группы на разных топиках
+// бесконечно перебалансируют её) и передаёт сообщения handle, пока
 // не отменён ctx. Ошибка обработчика логируется, сообщение пропускается:
 // одно испорченное сообщение не должно останавливать сервис.
 func Consume(ctx context.Context, brokers []string, topic, group string, log *slog.Logger, handle func(context.Context, Message) error) error {

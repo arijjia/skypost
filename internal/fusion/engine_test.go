@@ -286,3 +286,63 @@ func TestClassNames(t *testing.T) {
 		t.Fatal("высота не должна влиять на зону")
 	}
 }
+
+// restartAll — все посты одновременно перезапускают локальные треки цели.
+func restartAll(e *Engine) {
+	start, v := geo.Vec3{E: 300, N: 500, U: 80}, geo.Vec3{E: 6}
+	at := t0
+	for _, local := range []int64{1, 2} {
+		for range 12 {
+			for _, post := range []string{"p1", "p2", "p3"} {
+				e.Observe(sees(post, local, flight(start, v, at), at, pb.TargetClass_TARGET_CLASS_BIRD), posts[post])
+			}
+			at = at.Add(100 * time.Millisecond)
+		}
+	}
+}
+
+func TestRestartedLocalTracksJoinTarget(t *testing.T) {
+	e := newEngine()
+	restartAll(e)
+	active := e.Active()
+	if len(active) != 1 || active[0].Id != "trk-1" || len(active[0].PostIds) != 3 {
+		t.Fatalf("после перезапуска локальных треков: %v", active)
+	}
+	if active[0].State != pb.TrackState_TRACK_STATE_CONFIRMED || active[0].TargetClass != pb.TargetClass_TARGET_CLASS_BIRD {
+		t.Fatalf("цель %v", active[0])
+	}
+}
+
+func TestDuplicateTracksMerge(t *testing.T) {
+	// Без присоединения к предсказанию новые лучи образуют вторую цель в той
+	// же точке — слияние сразу вливает её в старшую.
+	p := DefaultParams()
+	p.JoinGate = 0
+	e := NewEngine(p, frame, nil, "trk")
+	restartAll(e)
+	active := e.Active()
+	if len(active) != 1 || active[0].Id != "trk-1" || active[0].State != pb.TrackState_TRACK_STATE_CONFIRMED {
+		t.Fatalf("после слияния: %v", active)
+	}
+	if len(active[0].PostIds) != 3 || active[0].TargetClass != pb.TargetClass_TARGET_CLASS_BIRD {
+		t.Fatalf("посты и голоса не перенесены: %v", active[0])
+	}
+	if e.next < 2 {
+		t.Fatal("дубль не создавался — тест ничего не проверил")
+	}
+}
+
+func TestFarTracksNotMerged(t *testing.T) {
+	e := newEngine()
+	for i := range 10 {
+		at := t0.Add(time.Duration(i) * 100 * time.Millisecond)
+		for _, post := range []string{"p1", "p2", "p3"} {
+			e.Observe(sees(post, 1, geo.Vec3{E: 200, N: 600, U: 80}, at, 0), posts[post])
+			e.Observe(sees(post, 2, geo.Vec3{E: 500, N: 300, U: 120}, at, 0), posts[post])
+		}
+	}
+	e.Tick(t0.Add(time.Second))
+	if len(e.Active()) != 2 {
+		t.Fatal("далёкие цели слиты")
+	}
+}

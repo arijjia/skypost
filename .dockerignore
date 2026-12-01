@@ -1,0 +1,6 @@
+vision
+bin
+.git
+.idea
+coverage.out
+*.md

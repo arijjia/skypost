@@ -91,6 +91,9 @@ func run(ctx context.Context) error {
 	svc := fusion.NewService(engine, store, posts, kafka, snapshot.New(rdb), log)
 
 	go svc.Run(ctx, 500*time.Millisecond)
+	if err := bus.EnsureTopics(ctx, brokers, 3, bus.TopicObservations, bus.TopicAlerts); err != nil {
+		return fmt.Errorf("топики Kafka: %w", err)
+	}
 	go func() {
 		if err := bus.Consume(ctx, brokers, bus.TopicObservations, "fusion", log, svc.HandleObservation); err != nil {
 			log.Error("чтение наблюдений", "err", err)

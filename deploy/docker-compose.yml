@@ -1,0 +1,209 @@
+# Вся система одной командой:
+#
+#   docker compose -f deploy/docker-compose.yml up --build
+#
+# Админка и REST: http://localhost:8080, Swagger: http://localhost:8080/swagger
+#
+# Сети:
+#   backend — Kafka, базы, Redis, сервисы и узел-шлюз;
+#   radio   — UDP mesh-сеть между постами (задержки и потери через tc netem).
+#
+# Топология радиосвязи (кто кого «слышит»):
+#
+#   post-3 ─── post-4
+#     │          │
+#   post-2 ─── post-1
+#      \        /
+#       gateway
+#
+# Если выключить post-1 (docker compose stop post-1), наблюдения post-4
+# дойдут до шлюза в обход: post-4 → post-3 → post-2 → gateway.
+
+name: skypost
+
+x-go: &go
+  build:
+    context: ..
+    dockerfile: deploy/go.Dockerfile
+  image: skypost-go
+  restart: unless-stopped
+
+x-pg: &pg
+  image: postgres:17-alpine
+  environment:
+    POSTGRES_PASSWORD: postgres
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U postgres"]
+    interval: 2s
+    retries: 30
+  networks: [backend]
+
+x-post-agent: &post-agent
+  <<: *go
+  command: ["node-agent"]
+  cap_add: [NET_ADMIN]
+  networks: [radio]
+
+x-vision: &vision
+  build: ../vision
+  image: skypost-vision
+  restart: unless-stopped
+  volumes:
+    - ./posts.json:/deploy/posts.json:ro
+
+x-agent-env: &agent-env
+  MESH_ADDR: ":7000"
+  GRPC_ADDR: ":9100"
+  STATUS_INTERVAL: 3s
+  NETEM: "delay 30ms 10ms loss 5%"
+
+services:
+  # --- инфраструктура -------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      retries: 30
+    networks: [backend]
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+    networks: [backend]
+
+  pg-registry:
+    <<: *pg
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: registry }
+    ports: ["127.0.0.1:5440:5432"]
+
+  pg-shard0:
+    <<: *pg
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: fusion }
+    ports: ["127.0.0.1:5441:5432"]
+
+  pg-shard1:
+    <<: *pg
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: fusion }
+    ports: ["127.0.0.1:5442:5432"]
+
+  # --- сервисы бэкенда ------------------------------------------------------
+  registry:
+    <<: *go
+    command: ["registry"]
+    environment:
+      GRPC_ADDR: ":9001"
+      DATABASE_URL: postgres://postgres:postgres@pg-registry:5432/registry
+      REDIS_ADDR: redis:6379
+      SEED_FILE: /deploy/posts.json
+    volumes:
+      - ./posts.json:/deploy/posts.json:ro
+    depends_on:
+      pg-registry: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [backend]
+
+  fusion:
+    <<: *go
+    command: ["fusion"]
+    environment:
+      GRPC_ADDR: ":9002"
+      KAFKA_BROKERS: kafka:9092
+      SHARD_URLS: postgres://postgres:postgres@pg-shard0:5432/fusion,postgres://postgres:postgres@pg-shard1:5432/fusion
+      REDIS_ADDR: redis:6379
+      REGISTRY_ADDR: registry:9001
+      ORIGIN: "56.67,12.86,0"
+      # Охраняемая зона «Склад»: круг 80 м на маршруте дрона, в стороне от птицы.
+      ZONES: "Склад:56.673076:12.859043:80"
+    depends_on:
+      kafka: { condition: service_healthy }
+      pg-shard0: { condition: service_healthy }
+      pg-shard1: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      registry: { condition: service_started }
+    networks: [backend]
+
+  api:
+    <<: *go
+    command: ["api"]
+    environment:
+      HTTP_ADDR: ":8080"
+      REGISTRY_ADDR: registry:9001
+      FUSION_ADDR: fusion:9002
+      REDIS_ADDR: redis:6379
+      KAFKA_BROKERS: kafka:9092
+    ports: ["8080:8080"]
+    depends_on:
+      kafka: { condition: service_healthy }
+      registry: { condition: service_started }
+      fusion: { condition: service_started }
+    networks: [backend]
+
+  # --- mesh-сеть ------------------------------------------------------------
+  gateway:
+    <<: *go
+    command: ["node-agent"]
+    environment:
+      NODE_ID: gateway
+      GATEWAY: "1"
+      KAFKA_BROKERS: kafka:9092
+      MESH_ADDR: ":7000"
+      GRPC_ADDR: ":9100"
+      STATUS_INTERVAL: 3s
+      PEERS: post-1:7000,post-2:7000
+    depends_on:
+      kafka: { condition: service_healthy }
+    networks: [backend, radio]
+
+  post-1:
+    <<: *post-agent
+    environment: { <<: *agent-env, NODE_ID: post-1, PEERS: "gateway:7000,post-2:7000,post-4:7000" }
+  post-2:
+    <<: *post-agent
+    environment: { <<: *agent-env, NODE_ID: post-2, PEERS: "gateway:7000,post-1:7000,post-3:7000" }
+  post-3:
+    <<: *post-agent
+    environment: { <<: *agent-env, NODE_ID: post-3, PEERS: "post-2:7000,post-4:7000" }
+  post-4:
+    <<: *post-agent
+    environment: { <<: *agent-env, NODE_ID: post-4, PEERS: "post-1:7000,post-3:7000" }
+
+  # Модуль зрения каждого поста живёт в сетевом пространстве своего агента:
+  # gRPC ObservationSink идёт через localhost, мимо «радио» с потерями.
+  vision-1:
+    <<: *vision
+    network_mode: service:post-1
+    command: ["sim", "--posts", "/deploy/posts.json", "--post-id", "post-1", "--sink", "localhost:9100", "--realtime"]
+  vision-2:
+    <<: *vision
+    network_mode: service:post-2
+    command: ["sim", "--posts", "/deploy/posts.json", "--post-id", "post-2", "--sink", "localhost:9100", "--realtime"]
+  vision-3:
+    <<: *vision
+    network_mode: service:post-3
+    command: ["sim", "--posts", "/deploy/posts.json", "--post-id", "post-3", "--sink", "localhost:9100", "--realtime"]
+  vision-4:
+    <<: *vision
+    network_mode: service:post-4
+    command: ["sim", "--posts", "/deploy/posts.json", "--post-id", "post-4", "--sink", "localhost:9100", "--realtime"]
+
+networks:
+  backend:
+  radio:

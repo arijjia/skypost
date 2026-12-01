@@ -65,8 +65,14 @@ func run(ctx context.Context) error {
 		Log:      log,
 	}
 	brokers := env.List("KAFKA_BROKERS", "localhost:9092")
-	go func() { _ = bus.Consume(ctx, brokers, bus.TopicAlerts, "api", log, s.HandleAlert) }()
-	go func() { _ = bus.Consume(ctx, brokers, bus.TopicNodeStatus, "api", log, s.HandleNodeStatus) }()
+	go func() {
+		if err := bus.EnsureTopics(ctx, brokers, 3, bus.TopicAlerts, bus.TopicNodeStatus); err != nil {
+			log.Error("топики Kafka", "err", err)
+			return
+		}
+		go func() { _ = bus.Consume(ctx, brokers, bus.TopicAlerts, "api-alerts", log, s.HandleAlert) }()
+		_ = bus.Consume(ctx, brokers, bus.TopicNodeStatus, "api-node-status", log, s.HandleNodeStatus)
+	}()
 
 	srv := &http.Server{Addr: env.String("HTTP_ADDR", ":8080"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {

@@ -1,0 +1,58 @@
+[
+  {
+    "id": "post-1",
+    "name": "Пост 1",
+    "latitude": 56.67,
+    "longitude": 12.86,
+    "altitudeM": 2,
+    "camera": {
+      "azimuthDeg": 31.0,
+      "elevationDeg": 20.3,
+      "hfovDeg": 75,
+      "width": 640,
+      "height": 480
+    }
+  },
+  {
+    "id": "post-2",
+    "name": "Пост 2",
+    "latitude": 56.67,
+    "longitude": 12.8706388,
+    "altitudeM": 3,
+    "camera": {
+      "azimuthDeg": 296.6,
+      "elevationDeg": 10.8,
+      "hfovDeg": 75,
+      "width": 640,
+      "height": 480
+    }
+  },
+  {
+    "id": "post-3",
+    "name": "Пост 3",
+    "latitude": 56.6771946,
+    "longitude": 12.8640918,
+    "altitudeM": 1,
+    "camera": {
+      "azimuthDeg": 190.3,
+      "elevationDeg": 11.0,
+      "hfovDeg": 75,
+      "width": 640,
+      "height": 480
+    }
+  },
+  {
+    "id": "post-4",
+    "name": "Пост 4",
+    "latitude": 56.671349,
+    "longitude": 12.8542714,
+    "altitudeM": 2,
+    "camera": {
+      "azimuthDeg": 78.7,
+      "elevationDeg": 12.0,
+      "hfovDeg": 75,
+      "width": 640,
+      "height": 480
+    }
+  }
+]
