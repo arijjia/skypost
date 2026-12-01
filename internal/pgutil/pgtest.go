@@ -2,12 +2,16 @@ package pgutil
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var schemaSeq atomic.Int64
 
 // TestPool — пул для интеграционных тестов: адрес базы берётся из
 // SKYPOST_TEST_PG (например, postgres://postgres:postgres@localhost:55432/postgres).
@@ -24,7 +28,7 @@ func TestPool(t testing.TB) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema := "t_" + time.Now().Format("150405_000000000")
+	schema := fmt.Sprintf("t_%d_%d", time.Now().UnixNano(), schemaSeq.Add(1))
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
