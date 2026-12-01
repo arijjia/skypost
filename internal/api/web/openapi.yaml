@@ -1,0 +1,195 @@
+openapi: 3.0.3
+info:
+  title: skypost API
+  version: 1.0.0
+  description: |
+    Внешний API системы пассивного обнаружения БПЛА: посты, активные цели,
+    тревоги и состояние mesh-сети. Модели совпадают с контрактами
+    `proto/skypost/v1` (JSON-представление protobuf: поля в camelCase,
+    перечисления строками, 64-битные числа строками).
+servers:
+  - url: /
+tags:
+  - name: posts
+    description: Реестр постов (сервис registry)
+  - name: tracks
+    description: Цели (сервис fusion)
+  - name: alerts
+    description: Тревоги из Kafka alerts
+  - name: mesh
+    description: Состояние узлов из Kafka node-status
+paths:
+  /posts:
+    get:
+      tags: [posts]
+      summary: Все посты
+      responses:
+        "200":
+          description: Список постов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Post" } }
+  /posts/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, example: post-1 }
+    get:
+      tags: [posts]
+      summary: Пост по id
+      responses:
+        "200": { description: Пост, content: { application/json: { schema: { $ref: "#/components/schemas/Post" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [posts]
+      summary: Создать или изменить пост (сбрасывает кэш калибровки)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Post" }
+            example:
+              name: Пост 1
+              latitude: 56.67
+              longitude: 12.86
+              altitudeM: 10
+              camera: { azimuthDeg: 0, elevationDeg: 25, hfovDeg: 60, width: 640, height: 512 }
+      responses:
+        "200": { description: Сохранённый пост, content: { application/json: { schema: { $ref: "#/components/schemas/Post" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /tracks:
+    get:
+      tags: [tracks]
+      summary: Активные цели
+      description: |
+        По умолчанию — снимок из Redis (`tracks:active`), который fusion
+        обновляет раз в полсекунды. `source=shards` — собрать со всех шардов
+        PostgreSQL через gRPC TrackQuery. Откуда взяты данные, видно в
+        заголовке `X-Source`.
+      parameters:
+        - { name: source, in: query, required: false, schema: { type: string, enum: [redis, shards] } }
+      responses:
+        "200":
+          description: Список целей
+          headers:
+            X-Source: { schema: { type: string, enum: [redis, shards] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Track" } }
+  /tracks/{id}:
+    get:
+      tags: [tracks]
+      summary: Цель с историей положения
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Цель, content: { application/json: { schema: { $ref: "#/components/schemas/Track" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /alerts:
+    get:
+      tags: [alerts]
+      summary: Последние тревоги, новые первыми
+      responses:
+        "200":
+          description: Список тревог
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Alert" } }
+  /mesh:
+    get:
+      tags: [mesh]
+      summary: Последнее состояние каждого узла mesh-сети
+      responses:
+        "200":
+          description: Состояния узлов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/NodeStatus" } }
+components:
+  responses:
+    Error:
+      description: Ошибка
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { error: { type: string } }
+  schemas:
+    TargetClass:
+      type: string
+      enum: [TARGET_CLASS_UNSPECIFIED, TARGET_CLASS_UNKNOWN, TARGET_CLASS_DRONE, TARGET_CLASS_BIRD]
+    Camera:
+      type: object
+      properties:
+        azimuthDeg: { type: number, description: "Азимут оптической оси, °" }
+        elevationDeg: { type: number, description: "Угол места оптической оси, °" }
+        hfovDeg: { type: number, description: "Горизонтальный угол обзора, °" }
+        width: { type: integer }
+        height: { type: integer }
+    Post:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+        altitudeM: { type: number }
+        camera: { $ref: "#/components/schemas/Camera" }
+        updatedUnixMs: { type: string, description: int64 }
+    TrackPoint:
+      type: object
+      properties:
+        timeUnixMs: { type: string, description: int64 }
+        latitude: { type: number }
+        longitude: { type: number }
+        altitudeM: { type: number }
+        residualM: { type: number, description: "СКО расстояний от точки до лучей постов, м" }
+    Track:
+      type: object
+      properties:
+        id: { type: string }
+        state: { type: string, enum: [TRACK_STATE_TENTATIVE, TRACK_STATE_CONFIRMED, TRACK_STATE_LOST] }
+        targetClass: { $ref: "#/components/schemas/TargetClass" }
+        last: { $ref: "#/components/schemas/TrackPoint" }
+        speedMps: { type: number }
+        firstSeenUnixMs: { type: string }
+        postIds: { type: array, items: { type: string } }
+        points: { type: array, items: { $ref: "#/components/schemas/TrackPoint" } }
+    Alert:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [ALERT_KIND_NEW_TARGET, ALERT_KIND_ZONE_ENTRY, ALERT_KIND_TARGET_LOST] }
+        trackId: { type: string }
+        timeUnixMs: { type: string }
+        position: { $ref: "#/components/schemas/TrackPoint" }
+        targetClass: { $ref: "#/components/schemas/TargetClass" }
+        zone: { type: string }
+        message: { type: string }
+    Neighbor:
+      type: object
+      properties:
+        nodeId: { type: string }
+        gateway: { type: boolean }
+        lastSeenUnixMs: { type: string }
+        received: { type: string }
+    NodeStatus:
+      type: object
+      properties:
+        postId: { type: string }
+        timeUnixMs: { type: string }
+        gateway: { type: boolean }
+        neighbors: { type: array, items: { $ref: "#/components/schemas/Neighbor" } }
+        originated: { type: string }
+        forwarded: { type: string }
+        duplicates: { type: string }

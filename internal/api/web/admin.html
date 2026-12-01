@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skypost — админка</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #6b7385; --line: #dfe3ea;
+    --post: #2f6fd0; --gw: #8a4fd6; --link: #9aa6bb; --drone: #d33b3b; --bird: #2e9b55; --unknown: #d08a1e;
+    --zone: rgba(211, 59, 59, .08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10141b; --panel: #171c25; --text: #e4e8ef; --muted: #8b94a7; --line: #283041;
+      --post: #5b9cf0; --gw: #b07ff0; --link: #4a5568; --drone: #f06060; --bird: #4fc77a; --unknown: #f0b050;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; gap: 16px; align-items: baseline; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header a { color: var(--post); }
+  .muted { color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; padding: 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+  section h2 { font-size: 14px; margin: 0 0 8px; }
+  svg { width: 100%; height: auto; display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; color: #fff; }
+  .side { display: grid; gap: 16px; align-content: start; }
+  .alerts { max-height: 360px; overflow: auto; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<header>
+  <h1>skypost</h1>
+  <span class="muted" id="status">загрузка…</span>
+  <a href="/swagger/">Swagger</a>
+</header>
+<main>
+  <section>
+    <h2>Карта: посты, связи mesh-сети, цели</h2>
+    <svg id="map" viewBox="0 0 800 600" role="img" aria-label="Карта постов и целей"></svg>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--post)"></span>пост</span>
+      <span><span class="dot" style="background:var(--gw)"></span>шлюз</span>
+      <span><span class="dot" style="background:var(--drone)"></span>дрон</span>
+      <span><span class="dot" style="background:var(--bird)"></span>птица</span>
+      <span><span class="dot" style="background:var(--unknown)"></span>неизвестно</span>
+      <span>линии — соседи по радио; хвост — путь цели</span>
+    </div>
+  </section>
+  <div class="side">
+    <section>
+      <h2>Цели</h2>
+      <table><thead><tr><th>id</th><th>тип</th><th>высота</th><th>скорость</th><th>посты</th></tr></thead><tbody id="tracks"></tbody></table>
+    </section>
+    <section>
+      <h2>Тревоги</h2>
+      <div class="alerts"><table><tbody id="alerts"></tbody></table></div>
+    </section>
+    <section>
+      <h2>Узлы mesh-сети</h2>
+      <table><thead><tr><th>узел</th><th>соседи</th><th>переслано</th><th>обновлено</th></tr></thead><tbody id="mesh"></tbody></table>
+    </section>
+  </div>
+</main>
+<script>
+const R = 6371008.8, W = 800, H = 600, PAD = 60;
+const tails = new Map();       // id цели → последние точки
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const classColor = c => c === "TARGET_CLASS_DRONE" ? css("--drone") : c === "TARGET_CLASS_BIRD" ? css("--bird") : css("--unknown");
+const className = c => ({ TARGET_CLASS_DRONE: "дрон", TARGET_CLASS_BIRD: "птица" })[c] || "неизвестно";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const ago = ms => { const s = Math.round((Date.now() - Number(ms)) / 1000); return s < 60 ? s + " с назад" : Math.round(s / 60) + " мин назад"; };
+
+async function get(path) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(path + ": " + r.status);
+  return (await r.json()).items || [];
+}
+
+// Равнопромежуточная проекция вокруг центра постов, масштаб — по охвату.
+function projection(points) {
+  const lat0 = points.reduce((a, p) => a + p.lat, 0) / points.length;
+  const lon0 = points.reduce((a, p) => a + p.lon, 0) / points.length;
+  const k = Math.cos(lat0 * Math.PI / 180);
+  const xy = p => [(p.lon - lon0) * Math.PI / 180 * R * k, (p.lat - lat0) * Math.PI / 180 * R];
+  let span = 200;
+  for (const p of points) { const [x, y] = xy(p); span = Math.max(span, Math.abs(x) * 1.15, Math.abs(y) * 1.15); }
+  const scale = Math.min(W - 2 * PAD, H - 2 * PAD) / (2 * span);
+  return { scale, at: p => { const [x, y] = xy(p); return [W / 2 + x * scale, H / 2 - y * scale]; } };
+}
+
+function draw(posts, tracks, mesh) {
+  const svg = document.getElementById("map");
+  const pts = posts.map(p => ({ lat: p.latitude, lon: p.longitude }));
+  for (const t of tracks) if (t.last) pts.push({ lat: t.last.latitude, lon: t.last.longitude });
+  if (!pts.length) { svg.innerHTML = `<text x="400" y="300" text-anchor="middle" fill="${css("--muted")}">нет постов</text>`; return; }
+  const proj = projection(pts);
+  const byId = new Map(posts.map(p => [p.id, p]));
+  const gateways = new Set(mesh.filter(m => m.gateway).map(m => m.postId));
+  let out = "";
+  // Шкала 100 м.
+  const bar = 100 * proj.scale;
+  out += `<line x1="20" y1="${H - 20}" x2="${20 + bar}" y2="${H - 20}" stroke="${css("--muted")}" stroke-width="2"/>`;
+  out += `<text x="20" y="${H - 28}" font-size="11" fill="${css("--muted")}">100 м</text>`;
+  out += `<text x="${W - 20}" y="24" font-size="12" text-anchor="end" fill="${css("--muted")}">С ↑</text>`;
+  // Связи mesh-сети.
+  const drawn = new Set();
+  for (const m of mesh) for (const n of m.neighbors || []) {
+    const a = byId.get(m.postId), b = byId.get(n.nodeId), key = [m.postId, n.nodeId].sort().join("|");
+    if (!a || !b || drawn.has(key)) continue;
+    drawn.add(key);
+    const [x1, y1] = proj.at({ lat: a.latitude, lon: a.longitude }), [x2, y2] = proj.at({ lat: b.latitude, lon: b.longitude });
+    out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${css("--link")}" stroke-dasharray="4 4"/>`;
+  }
+  // Посты и сектор обзора камеры.
+  for (const p of posts) {
+    const [x, y] = proj.at({ lat: p.latitude, lon: p.longitude });
+    const color = gateways.has(p.id) ? css("--gw") : css("--post");
+    if (p.camera && p.camera.hfovDeg) {
+      const r = 40, a0 = (p.camera.azimuthDeg - p.camera.hfovDeg / 2) * Math.PI / 180, a1 = (p.camera.azimuthDeg + p.camera.hfovDeg / 2) * Math.PI / 180;
+      out += `<path d="M${x},${y} L${x + r * Math.sin(a0)},${y - r * Math.cos(a0)} A${r},${r} 0 0 1 ${x + r * Math.sin(a1)},${y - r * Math.cos(a1)} Z" fill="${color}" opacity=".15"/>`;
+    }
+    out += `<rect x="${x - 6}" y="${y - 6}" width="12" height="12" rx="2" fill="${color}"/>`;
+    out += `<text x="${x + 10}" y="${y + 16}" font-size="12" fill="${css("--text")}">${esc(p.name || p.id)}</text>`;
+  }
+  // Цели и их хвосты.
+  for (const t of tracks) {
+    if (!t.last) continue;
+    const color = classColor(t.targetClass);
+    const tail = (tails.get(t.id) || []).map(p => proj.at(p));
+    if (tail.length > 1) out += `<polyline points="${tail.map(p => p.join(",")).join(" ")}" fill="none" stroke="${color}" stroke-width="1.5" opacity=".6"/>`;
+    const [x, y] = proj.at({ lat: t.last.latitude, lon: t.last.longitude });
+    out += `<circle cx="${x}" cy="${y}" r="6" fill="${color}"/>`;
+    out += `<text x="${x + 9}" y="${y - 8}" font-size="12" fill="${color}">${esc(t.id)} · ${Math.round(t.last.altitudeM)} м</text>`;
+  }
+  svg.innerHTML = out;
+}
+
+async function refresh() {
+  try {
+    const [posts, tracks, alerts, mesh] = await Promise.all([get("/posts"), get("/tracks"), get("/alerts"), get("/mesh")]);
+    for (const t of tracks) {
+      if (!t.last) continue;
+      const tail = tails.get(t.id) || [];
+      const p = { lat: t.last.latitude, lon: t.last.longitude };
+      const prev = tail[tail.length - 1];
+      if (!prev || prev.lat !== p.lat || prev.lon !== p.lon) tail.push(p);
+      tails.set(t.id, tail.slice(-120));
+    }
+    for (const id of tails.keys()) if (!tracks.some(t => t.id === id)) tails.delete(id);
+    draw(posts, tracks, mesh);
+    document.getElementById("tracks").innerHTML = tracks.map(t => `<tr>
+      <td>${esc(t.id)}</td>
+      <td><span class="tag" style="background:${classColor(t.targetClass)}">${className(t.targetClass)}</span></td>
+      <td>${t.last ? Math.round(t.last.altitudeM) + " м" : "—"}</td>
+      <td>${(t.speedMps || 0).toFixed(1)} м/с</td>
+      <td>${esc((t.postIds || []).join(", "))}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">целей нет</td></tr>`;
+    document.getElementById("alerts").innerHTML = alerts.slice(0, 50).map(a => `<tr>
+      <td class="muted">${new Date(Number(a.timeUnixMs)).toLocaleTimeString()}</td>
+      <td>${esc(a.message)}</td><td class="muted">${esc(a.trackId)}</td></tr>`).join("") || `<tr><td class="muted">тревог нет</td></tr>`;
+    document.getElementById("mesh").innerHTML = mesh.map(m => `<tr>
+      <td>${esc(m.postId)}${m.gateway ? " (шлюз)" : ""}</td>
+      <td>${esc((m.neighbors || []).map(n => n.nodeId).join(", ")) || "—"}</td>
+      <td>${esc(m.forwarded)}</td><td class="muted">${ago(m.timeUnixMs)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">нет данных</td></tr>`;
+    document.getElementById("status").textContent = `постов ${posts.length}, целей ${tracks.length} · ${new Date().toLocaleTimeString()}`;
+  } catch (e) {
+    document.getElementById("status").textContent = "ошибка: " + e.message;
+  }
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
