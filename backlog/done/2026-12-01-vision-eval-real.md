@@ -2,7 +2,7 @@
 schema: 1.0.0
 id: vision-eval-real
 title: "Модуль зрения: метрики на реальных видео по разметке"
-status: open
+status: done
 priority: P1
 size: M
 area: vision
@@ -24,3 +24,5 @@ depends: ["vision-dataset-labels", "vision-sky-mask"]
 ## Журнал
 
 - 2026-12-01: создано (`gitctl backlog new`).
+- 2026-12-01: evaluate_real.py: покрытие, ложные треки, треков на цель, метки — по классам роликов, параллельно по процессам. 285 роликов: drone 87% / 0.5 ложных, bird 59% / 12.9, airplane 48%, helicopter 77% (22 трека на цель — винт). Маска неба снижает ложные треки в 2–3 раза без потери покрытия. Таблицы в docs/coursework.md и README.
+- 2026-12-01: done — метрики по разметке в docs и README
