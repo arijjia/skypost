@@ -2,7 +2,7 @@
 schema: 1.0.0
 id: vision-dataset-labels
 title: "Модуль зрения: выгрузить разметку Halmstad из .mat в CSV"
-status: open
+status: done
 priority: P1
 size: M
 area: vision
@@ -25,3 +25,4 @@ depends: ["baseline-commit"]
 ## Журнал
 
 - 2026-12-01: создано (`gitctl backlog new`).
+- 2026-12-01: done — halmstad.py: groundTruth через mat-io → CSV frame,label,x,y,w,h (координаты с нуля); 285 роликов выгружены, рамки проверены на V_DRONE_001, V_BIRD_002, V_HELICOPTER_010; тесты разбора.

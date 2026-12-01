@@ -124,7 +124,11 @@ uv run python -m skypost_vision run out/synth.mp4 --video out/annotated.mp4 --ev
 | V_BIRD_001 | 7 | 3 | 59 |
 | V_BIRD_002 | 178 | 32 | 89 |
 
-Это подсчёт треков, а не точность: разметку датасета ещё предстоит выгрузить.
+Это подсчёт треков, а не точность. Разметка датасета (объект MATLAB `groundTruth`) выгружается в CSV `frame,label,x,y,w,h` модулем `halmstad.py`:
+
+```sh
+uv run --group data python -m skypost_vision.halmstad data/halmstad/video_v data/halmstad/labels
+```
 
 Известные ограничения:
 
