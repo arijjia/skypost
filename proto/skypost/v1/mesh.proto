@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package skypost.v1;
+
+import "skypost/v1/observation.proto";
+
+option go_package = "github.com/arijjia/skypost/gen/skypost/v1;skypostv1";
+
+// Сосед узла mesh-сети.
+message Neighbor {
+  string node_id = 1;
+  bool gateway = 2;
+  int64 last_seen_unix_ms = 3;
+  // Пакетов получено от соседа.
+  uint64 received = 4;
+}
+
+// Состояние узла: публикуется шлюзом в Kafka node-status.
+message NodeStatus {
+  string post_id = 1;
+  int64 time_unix_ms = 2;
+  bool gateway = 3;
+  repeated Neighbor neighbors = 4;
+  uint64 originated = 5;
+  uint64 forwarded = 6;
+  uint64 duplicates = 7;
+}
+
+// Полезная нагрузка сообщения, идущего по mesh-сети.
+message MeshPayload {
+  oneof body {
+    Observation observation = 1;
+    NodeStatus status = 2;
+  }
+}
+
+// Пакет UDP между узлами.
+message MeshPacket {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_HELLO = 1;
+    KIND_DATA = 2;
+  }
+  Kind kind = 1;
+  string from = 2;
+  bool gateway = 3;
+  string origin = 4;
+  uint64 seq = 5;
+  uint32 ttl = 6;
+  // Сериализованный MeshPayload: транзитные узлы его не разбирают.
+  bytes payload = 7;
+}

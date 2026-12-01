@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package skypost.v1;
+
+import "skypost/v1/observation.proto";
+
+option go_package = "github.com/arijjia/skypost/gen/skypost/v1;skypostv1";
+
+enum TrackState {
+  TRACK_STATE_UNSPECIFIED = 0;
+  // Засечек пока мало, тревога не поднята.
+  TRACK_STATE_TENTATIVE = 1;
+  TRACK_STATE_CONFIRMED = 2;
+  TRACK_STATE_LOST = 3;
+}
+
+message TrackPoint {
+  int64 time_unix_ms = 1;
+  double latitude = 2;
+  double longitude = 3;
+  double altitude_m = 4;
+  // СКО расстояний от точки до лучей, м.
+  double residual_m = 5;
+}
+
+// Цель, положение которой найдено по нескольким постам.
+message Track {
+  string id = 1;
+  TrackState state = 2;
+  TargetClass target_class = 3;
+  TrackPoint last = 4;
+  double speed_mps = 5;
+  int64 first_seen_unix_ms = 6;
+  repeated string post_ids = 7;
+  // История положения: заполняется только в GetTrack.
+  repeated TrackPoint points = 8;
+}
+
+message ListActiveTracksRequest {}
+
+message ListActiveTracksResponse {
+  repeated Track tracks = 1;
+}
+
+message GetTrackRequest {
+  string id = 1;
+}
+
+service TrackQuery {
+  rpc ListActiveTracks(ListActiveTracksRequest) returns (ListActiveTracksResponse);
+  rpc GetTrack(GetTrackRequest) returns (Track);
+}
+
+enum AlertKind {
+  ALERT_KIND_UNSPECIFIED = 0;
+  ALERT_KIND_NEW_TARGET = 1;
+  ALERT_KIND_ZONE_ENTRY = 2;
+  ALERT_KIND_TARGET_LOST = 3;
+}
+
+// Тревога: публикуется fusion в Kafka alerts.
+message Alert {
+  string id = 1;
+  AlertKind kind = 2;
+  string track_id = 3;
+  int64 time_unix_ms = 4;
+  TrackPoint position = 5;
+  TargetClass target_class = 6;
+  // Для ALERT_KIND_ZONE_ENTRY — название зоны.
+  string zone = 7;
+  string message = 8;
+}

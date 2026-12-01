@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package skypost.v1;
+
+option go_package = "github.com/arijjia/skypost/gen/skypost/v1;skypostv1";
+
+// Тип цели по оценке модуля зрения.
+enum TargetClass {
+  TARGET_CLASS_UNSPECIFIED = 0;
+  TARGET_CLASS_UNKNOWN = 1;
+  TARGET_CLASS_DRONE = 2;
+  TARGET_CLASS_BIRD = 3;
+}
+
+// Наблюдение цели одним постом: направление из точки поста.
+message Observation {
+  string post_id = 1;
+  // Номер наблюдения у поста; вместе с post_id — ключ для отсева дублей.
+  uint64 seq = 2;
+  // Время кадра, мс от эпохи Unix.
+  int64 time_unix_ms = 3;
+  // Азимут от севера по часовой стрелке, градусы.
+  double azimuth_deg = 4;
+  // Угол места от горизонта вверх, градусы.
+  double elevation_deg = 5;
+  TargetClass target_class = 6;
+  // Номер трека внутри модуля зрения поста.
+  int64 local_track_id = 7;
+  // Положение в кадре, пиксели (для отладки).
+  double u = 8;
+  double v = 9;
+}
+
+message PushSummary {
+  uint64 accepted = 1;
+}
+
+// Агент узла принимает наблюдения от модуля зрения своего поста.
+service ObservationSink {
+  // Клиентский поток: модуль зрения держит одно соединение на всё время работы.
+  rpc Push(stream Observation) returns (PushSummary);
+}

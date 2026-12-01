@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package skypost.v1;
+
+option go_package = "github.com/arijjia/skypost/gen/skypost/v1;skypostv1";
+
+// Калибровка камеры поста.
+message Camera {
+  // Ориентация оптической оси.
+  double azimuth_deg = 1;
+  double elevation_deg = 2;
+  // Горизонтальный угол обзора.
+  double hfov_deg = 3;
+  int32 width = 4;
+  int32 height = 5;
+}
+
+// Оптический пост.
+message Post {
+  string id = 1;
+  string name = 2;
+  double latitude = 3;
+  double longitude = 4;
+  double altitude_m = 5;
+  Camera camera = 6;
+  int64 updated_unix_ms = 7;
+}
+
+message GetPostRequest {
+  string id = 1;
+}
+
+message ListPostsRequest {}
+
+message ListPostsResponse {
+  repeated Post posts = 1;
+}
+
+message UpsertPostRequest {
+  Post post = 1;
+}
+
+// Реестр постов: источник истины для геометрии.
+service PostRegistry {
+  rpc GetPost(GetPostRequest) returns (Post);
+  rpc ListPosts(ListPostsRequest) returns (ListPostsResponse);
+  rpc UpsertPost(UpsertPostRequest) returns (Post);
+}

@@ -2,7 +2,7 @@
 schema: 1.0.0
 id: proto-contracts
 title: "Контракты gRPC: Observation, ObservationSink, PostRegistry, TrackQuery"
-status: open
+status: done
 priority: P1
 size: M
 area: backend
@@ -25,3 +25,5 @@ depends: ["baseline-commit"]
 ## Журнал
 
 - 2026-12-01: создано (`gitctl backlog new`).
+- 2026-12-01: proto/skypost/v1: observation (Observation, ObservationSink.Push — клиентский поток), mesh (MeshPacket, MeshPayload, NodeStatus), registry (Post, Camera, PostRegistry), tracks (Track, TrackQuery, Alert). make proto: protoc из grpcio-tools, плагины Go в bin/ — системный protoc не нужен. Код в gen/ (Go) и vision/src/skypost (Python) коммитится.
+- 2026-12-01: done — контракты и make proto готовы
