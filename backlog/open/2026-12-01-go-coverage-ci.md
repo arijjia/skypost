@@ -24,3 +24,4 @@ depends: ["go-api", "go-node-agent"]
 ## Журнал
 
 - 2026-12-01: создано (`gitctl backlog new`).
+- 2026-12-01: Покрытие 94% (make cover: PostgreSQL и Kafka в Docker, scripts/cover.sh с порогом 85%). .github/workflows/ci.yml: gofmt, vet, покрытие с сервисами postgres и kafka, pytest, сборка образов. Осталось: запушить и увидеть зелёный прогон.

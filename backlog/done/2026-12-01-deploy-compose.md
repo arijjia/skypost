@@ -2,7 +2,7 @@
 schema: 1.0.0
 id: deploy-compose
 title: "docker compose: вся система, посты с видео, имитация радиоканала"
-status: open
+status: done
 priority: P1
 size: L
 area: infra
@@ -25,3 +25,5 @@ depends: ["go-api", "go-node-agent", "vision-grpc-sink"]
 ## Журнал
 
 - 2026-12-01: создано (`gitctl backlog new`).
+- 2026-12-01: deploy/docker-compose.yml: 17 контейнеров (Kafka KRaft, 3 PostgreSQL, Redis, registry, fusion, api, шлюз, 4 агента, 4 модуля зрения в режиме sim). Сценарий отказа поста проверен. Инструкция и сценарий демонстрации в README.
+- 2026-12-01: done — готово

@@ -2,7 +2,7 @@
 schema: 1.0.0
 id: vision-grpc-sink
 title: "Модуль зрения: отправка наблюдений агенту узла по gRPC"
-status: open
+status: done
 priority: P1
 size: S
 area: vision
@@ -24,3 +24,5 @@ depends: ["proto-contracts"]
 ## Журнал
 
 - 2026-12-01: создано (`gitctl backlog new`).
+- 2026-12-01: sink.py: GrpcSink — клиентский поток ObservationSink.Push на сгенерированном коде, переподключение, ограниченная очередь; флаги --sink/--post-id у run и sim; тесты с поддельным агентом. world.py — общий 3D-сценарий для постов.
+- 2026-12-01: done — готово

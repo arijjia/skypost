@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -47,4 +48,36 @@ func TestPool(t testing.TB) *pgxpool.Pool {
 		pool.Close()
 	})
 	return pool
+}
+
+// TestURL создаёт отдельную схему в тестовой базе и возвращает адрес, в
+// котором она выбрана схемой по умолчанию: для тестов бинарников, которые
+// сами открывают соединение по DATABASE_URL.
+func TestURL(t testing.TB) string {
+	t.Helper()
+	url := os.Getenv("SKYPOST_TEST_PG")
+	if url == "" {
+		t.Skip("SKYPOST_TEST_PG не задан: интеграционный тест пропущен")
+	}
+	ctx := context.Background()
+	admin, err := Connect(ctx, url, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	schema := fmt.Sprintf("t_%d_%d", time.Now().UnixNano(), schemaSeq.Add(1))
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if c, err := Connect(context.Background(), url, 10*time.Second); err == nil {
+			_, _ = c.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+			c.Close()
+		}
+	})
+	sep := "?"
+	if strings.Contains(url, "?") {
+		sep = "&"
+	}
+	return url + sep + "search_path=" + schema
 }

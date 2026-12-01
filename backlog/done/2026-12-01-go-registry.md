@@ -2,7 +2,7 @@
 schema: 1.0.0
 id: go-registry
 title: "Go: сервис registry — посты и калибровка, PostgreSQL, Redis, gRPC"
-status: in-progress
+status: done
 priority: P1
 size: L
 area: backend
@@ -26,3 +26,5 @@ depends: ["proto-contracts"]
 
 - 2026-12-01: создано (`gitctl backlog new`).
 - 2026-12-01: cmd/registry + internal/registry (логика, 100%), pgstore (миграции embed, интеграционный тест на PostgreSQL через SKYPOST_TEST_PG, 94.6%), postcache (Redis post:{id}, TTL 5 мин, miniredis в тестах). Осталось: проверить в docker compose.
+- 2026-12-01: Работает в docker compose: посты из deploy/posts.json, кэш Redis; смоук-тест бинарника на настоящем PostgreSQL.
+- 2026-12-01: done — готово

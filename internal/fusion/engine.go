@@ -49,7 +49,7 @@ type Params struct {
 // ошибки угла около 0.5°.
 func DefaultParams() Params {
 	return Params{
-		Window:        1500 * time.Millisecond,
+		Window:        600 * time.Millisecond,
 		PairGate:      25,
 		JoinGate:      60,
 		MaxResidual:   40,
@@ -59,7 +59,7 @@ func DefaultParams() Params {
 		ConfirmAfter:  time.Second,
 		LostAfter:     5 * time.Second,
 		HistoryPoints: 300,
-		MergeGate:     20,
+		MergeGate:     35,
 	}
 }
 
@@ -554,8 +554,13 @@ func (e *Engine) snapshot(t *track, withPoints bool) *pb.Track {
 		SpeedMps:        t.velocity.Norm(),
 		FirstSeenUnixMs: t.first.UnixMilli(),
 	}
-	for post := range t.members {
-		out.PostIds = append(out.PostIds, post)
+	// Посты, которые видят цель сейчас: их луч не старше двух секунд от
+	// последней засечки. Выключенный пост из списка уходит.
+	for post, local := range t.members {
+		s := e.sights[sightKey{post, local}]
+		if s != nil && len(t.points) > 0 && t.points[len(t.points)-1].At.Sub(s.at) <= 2*time.Second {
+			out.PostIds = append(out.PostIds, post)
+		}
 	}
 	slices.Sort(out.PostIds)
 	if n := len(t.points); n > 0 {

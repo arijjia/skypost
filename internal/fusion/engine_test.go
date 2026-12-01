@@ -346,3 +346,22 @@ func TestFarTracksNotMerged(t *testing.T) {
 		t.Fatal("далёкие цели слиты")
 	}
 }
+
+func TestPostIdsOnlyCurrentlySeeing(t *testing.T) {
+	e := newEngine()
+	target := geo.Vec3{E: 400, N: 500, U: 100}
+	for i := range 40 {
+		at := t0.Add(time.Duration(i) * 100 * time.Millisecond)
+		posts3 := []string{"p1", "p2", "p3"}
+		if i >= 10 {
+			posts3 = posts3[1:] // p1 выключили через секунду
+		}
+		for _, p := range posts3 {
+			e.Observe(sees(p, 1, target, at, 0), posts[p])
+		}
+	}
+	got := e.Active()[0].PostIds
+	if len(got) != 2 || got[0] != "p2" {
+		t.Fatalf("посты %v: выключенный p1 остался", got)
+	}
+}

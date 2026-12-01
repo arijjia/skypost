@@ -8,3 +8,4 @@ out/
 vision/data/
 .coverage
 bin/
+coverage.out

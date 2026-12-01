@@ -8,7 +8,7 @@ PROTOC_GEN_GO_GRPC_VERSION := v1.6.2
 PROTOS := $(wildcard proto/skypost/v1/*.proto)
 BIN := $(CURDIR)/bin
 
-.PHONY: proto test cover vision-test
+.PHONY: proto test cover test-env test-env-down up down vision-test
 
 $(BIN)/protoc-gen-go:
 	GOBIN=$(BIN) go install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
@@ -31,9 +31,25 @@ proto: $(BIN)/protoc-gen-go $(BIN)/protoc-gen-go-grpc
 test:
 	go test ./...
 
-cover:
-	go test ./... -coverprofile=coverage.out
-	go tool cover -func=coverage.out | tail -1
+# Покрытие со всеми интеграционными тестами: поднимает PostgreSQL и Kafka
+# в Docker, считает покрытие (порог 85%), базы оставляет для повторов;
+# make test-env-down — остановить.
+TEST_ENV := SKYPOST_TEST_PG=postgres://postgres:postgres@127.0.0.1:55432/postgres SKYPOST_TEST_KAFKA=localhost:59092
+
+test-env:
+	docker compose -f deploy/docker-compose.test.yml up -d --wait
+
+test-env-down:
+	docker compose -f deploy/docker-compose.test.yml down -v
+
+cover: test-env
+	$(TEST_ENV) ./scripts/cover.sh 85
+
+up:
+	docker compose -f deploy/docker-compose.yml up -d --build
+
+down:
+	docker compose -f deploy/docker-compose.yml down -v
 
 vision-test:
 	cd vision && uv run pytest --cov=skypost_vision

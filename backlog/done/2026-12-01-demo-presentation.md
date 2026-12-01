@@ -2,7 +2,7 @@
 schema: 1.0.0
 id: demo-presentation
 title: "Сценарий демонстрации и презентация темы на 3–5 слайдов"
-status: open
+status: done
 priority: P2
 size: M
 area: meta
@@ -24,3 +24,5 @@ depends: ["deploy-compose"]
 ## Журнал
 
 - 2026-12-01: создано (`gitctl backlog new`).
+- 2026-12-01: Презентация 5 слайдов: https://claude.ai/artifact/CjiABnW3izpjHthG2miJtp (проблема, решение, архитектура, технологии, демонстрация). Сценарий демонстрации — в README.
+- 2026-12-01: done — презентация и сценарий готовы

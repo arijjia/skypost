@@ -42,6 +42,12 @@ func TestKafkaRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	topic := "test-" + strings.ReplaceAll(time.Now().Format("150405.000000"), ".", "")
+	if err := EnsureTopics(ctx, []string{broker}, 1, topic); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureTopics(ctx, []string{broker}, 1, topic); err != nil {
+		t.Fatalf("повторное создание: %v", err)
+	}
 	k := NewKafka([]string{broker})
 	defer k.Close()
 	got := make(chan Message, 10)
@@ -74,5 +80,32 @@ func TestKafkaRoundTrip(t *testing.T) {
 		case <-deadline:
 			t.Fatal("сообщение не прочитано")
 		}
+	}
+}
+
+func TestEnsureTopicsUnreachable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	if err := EnsureTopics(ctx, []string{"127.0.0.1:1"}, 1, "x"); err == nil {
+		t.Fatal("ждали ошибку")
+	}
+}
+
+func TestConsumeStopsOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	go func() {
+		done <- Consume(ctx, []string{"127.0.0.1:1"}, "x", "g", log, func(context.Context, Message) error { return nil })
+	}()
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Consume не остановился")
 	}
 }
