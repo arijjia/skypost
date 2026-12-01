@@ -2,7 +2,7 @@
 schema: 1.0.0
 id: go-mesh-core
 title: "Go: пакет mesh — соседи, затопление с TTL, отсев дублей"
-status: open
+status: done
 priority: P1
 size: L
 area: backend
@@ -26,3 +26,4 @@ depends: []
 ## Журнал
 
 - 2026-12-01: создано (`gitctl backlog new`).
+- 2026-12-01: done — internal/mesh: Node (соседи по HELLO, потеря через 3 с, затопление с TTL, отсев дублей по (origin, seq)) + Runner с интерфейсом Transport; сеть 6 узлов в памяти — доставка и обход п…
