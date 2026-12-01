@@ -2,7 +2,7 @@
 schema: 1.0.0
 id: go-shard-router
 title: "Go: пакет shard — маршрутизация по двум шардам PostgreSQL"
-status: open
+status: done
 priority: P1
 size: M
 area: backend
@@ -25,3 +25,4 @@ depends: []
 ## Журнал
 
 - 2026-12-01: создано (`gitctl backlog new`).
+- 2026-12-01: done — internal/shard: FNV-1a mod N, Router[T] без привязки к драйверу, Each/Gather параллельно со слиянием по порядку шардов; распределение 10…
