@@ -25,10 +25,11 @@ class Report:
     stray: int = 0  # наблюдения, не совпавшие ни с дроном, ни с птицей
 
 
-def evaluate(frames: int = 200, gap: int = 5) -> Report:
+def evaluate(frames: int = 200, gap: int = 5, use_sky_mask: bool = True) -> Report:
     scene = list(synth.generate(frames))
     height, width = scene[0][0].shape[:2]
-    pipeline = Pipeline(Camera.from_fov(width, height, 60.0, 0.0, 30.0), gap=gap)
+    camera = Camera.from_fov(width, height, 60.0, 0.0, 30.0)
+    pipeline = Pipeline(camera, gap=gap, use_sky_mask=use_sky_mask)
     report = Report(frames=frames - 2 * gap)
     for image, _ in scene:
         for obs in pipeline.feed(image):

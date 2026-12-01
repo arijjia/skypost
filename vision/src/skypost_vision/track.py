@@ -132,8 +132,13 @@ class Tracker:
         self.tracks: list[Track] = []
         self._next_id = 1
 
-    def step(self, blobs: list[Blob]) -> list[Track]:
-        """Обработать пятна одного кадра, вернуть подтверждённые треки."""
+    def step(self, blobs: list[Blob], can_start: list[bool] | None = None) -> list[Track]:
+        """Обработать пятна одного кадра, вернуть подтверждённые треки.
+
+        `can_start[i]` — может ли пятно i начать новый трек. Пятна на фоне
+        земли продолжают уже идущие треки (дрон снизился к лесу), но новых
+        не начинают: там почти всегда качаются ветки.
+        """
         for track in self.tracks:
             predict(track, self.params)
 
@@ -146,7 +151,8 @@ class Tracker:
 
         matched_blobs = set(matches.values())
         for blob_index, blob in enumerate(blobs):
-            if blob_index not in matched_blobs:
+            allowed = can_start is None or can_start[blob_index]
+            if blob_index not in matched_blobs and allowed:
                 self.tracks.append(self._start(blob))
 
         self.tracks = [t for t in self.tracks if t.misses <= self.params.max_misses]

@@ -28,6 +28,12 @@ def test_no_false_tracks(report):
     assert report.stray == 0
 
 
+def test_pipeline_without_sky_mask_still_tracks():
+    from evaluate import evaluate as run
+
+    assert len(run(frames=60, use_sky_mask=False).drone_frames) > 0
+
+
 def test_cli_roundtrip(tmp_path, monkeypatch, capsys):
     video = tmp_path / "synth.mp4"
     events = tmp_path / "events.jsonl"

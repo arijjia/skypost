@@ -58,7 +58,7 @@ def run(args: argparse.Namespace) -> int:
     fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
 
     camera = Camera.from_fov(width, height, args.hfov, args.azimuth, args.elevation)
-    pipeline = Pipeline(camera, gap=args.gap)
+    pipeline = Pipeline(camera, gap=args.gap, use_sky_mask=not args.no_sky_mask)
 
     writer = None
     if args.video:
@@ -112,6 +112,9 @@ def main() -> None:
     run_cmd.add_argument("--azimuth", type=float, default=0.0, help="азимут оси камеры, °")
     run_cmd.add_argument("--elevation", type=float, default=30.0, help="угол места оси камеры, °")
     run_cmd.add_argument("--gap", type=int, default=5, help="шаг трёхкадровой разности, кадров")
+    run_cmd.add_argument(
+        "--no-sky-mask", action="store_true", help="не отбрасывать цели вне неба"
+    )
 
     args = parser.parse_args()
     if args.command == "synth":

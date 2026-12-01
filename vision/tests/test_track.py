@@ -91,3 +91,13 @@ def test_rigid_shape_is_drone_and_flapping_shape_is_bird():
     assert tracker.label(rigid) == LABEL_DRONE
     assert tracker.label(flapping) == LABEL_BIRD
     assert rigid.shape_variability() == pytest.approx(0.0)
+
+
+def test_blob_outside_sky_does_not_start_track_but_continues_one():
+    tracker = Tracker(TrackerParams(confirm_hits=2))
+    tracker.step([blob(10, 10)], can_start=[False])
+    assert tracker.tracks == []  # на земле трек не начинается
+
+    tracker.step([blob(10, 10)], can_start=[True])
+    tracker.step([blob(12, 10)], can_start=[False])  # дрон снизился к лесу
+    assert [t.hits for t in tracker.tracks] == [2]  # трек продолжился
